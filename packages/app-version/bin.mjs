@@ -3,10 +3,13 @@
 //
 // package.json "version" is the single source. Android gets versionName = that version and
 // versionCode = major * 100000 + minor * 1000 + patch (2.4.0 -> 204000), written as literals so fastlane and F-Droid
-// can read them from the file.
+// can read them from the file. A Capacitor iOS project gets MARKETING_VERSION = the version (the build number,
+// CURRENT_PROJECT_VERSION, stays with fastlane: TestFlight's latest + 1), and its Info.plist must reference both
+// build settings instead of literals.
 //
 //   npm version <patch|minor|major|x.y.z>   bumps package.json, then runs `sync` (the "version" npm script)
-//   moimob-version sync                    writes android/app/build.gradle (Cordova: config.xml) and creates empty
+//   moimob-version sync                    writes android/app/build.gradle (Cordova: config.xml), the iOS project
+//                                           (ios/App/App.xcodeproj/project.pbxproj, ios/App/App/Info.plist) and creates empty
 //                                           Play changelogs fastlane/metadata/android/<lang>/changelogs/<code>.txt
 //   moimob-version check [--tag v2.4.0]
 //                                           fails if anything is out of sync, a changelog is missing, empty or over
@@ -58,6 +61,27 @@ const targets = [
           : named.replace(/(\sversion="[^"]*")/, `$1 android-versionCode="${code}"`);
       }),
   },
+  {
+    // Capacitor iOS: every build configuration carries the version; the build number is fastlane's.
+    file: 'ios/App/App.xcodeproj/project.pbxproj',
+    read: (text) => ({
+      name: [...new Set([...text.matchAll(/MARKETING_VERSION = ([^;]*);/g)].map((match) => match[1]))].join(', '),
+    }),
+    write: (text) => text.replaceAll(/(MARKETING_VERSION = )[^;]*;/g, `$1${version};`),
+  },
+  {
+    // Capacitor iOS: a literal here wins over the project, so it must point at the build settings.
+    file: 'ios/App/App/Info.plist',
+    expected: { name: '$(MARKETING_VERSION)', code: '$(CURRENT_PROJECT_VERSION)' },
+    read: (text) => ({
+      name: /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/.exec(text)?.[1],
+      code: /<key>CFBundleVersion<\/key>\s*<string>([^<]*)<\/string>/.exec(text)?.[1],
+    }),
+    write: (text) =>
+      text
+        .replace(/(<key>CFBundleShortVersionString<\/key>\s*<string>)[^<]*/, '$1$(MARKETING_VERSION)')
+        .replace(/(<key>CFBundleVersion<\/key>\s*<string>)[^<]*/, '$1$(CURRENT_PROJECT_VERSION)'),
+  },
 ].filter((target) => existsSync(join(root, target.file)));
 
 const metadata = join(root, 'fastlane/metadata/android');
@@ -69,10 +93,11 @@ const changelogs = existsSync(metadata)
   : [];
 
 if (mode === 'sync') {
-  for (const { file, write } of targets) {
+  for (const { file, read, write } of targets) {
     const path = join(root, file);
     writeFileSync(path, write(readFileSync(path, 'utf8')));
-    console.log(`✔ ${file}: ${version} (${code})`);
+    const found = read(readFileSync(path, 'utf8'));
+    console.log(`✔ ${file}: ${'code' in found ? `${found.name} (${found.code})` : found.name}`);
   }
   for (const file of changelogs) {
     if (existsSync(join(root, file))) continue;
@@ -80,10 +105,17 @@ if (mode === 'sync') {
     console.log(`✎ ${file}: write the release notes (Play "What's new", max 500 characters)`);
   }
 } else if (mode === 'check') {
-  for (const { file, read } of targets) {
+  for (const { file, read, expected } of targets) {
     const found = read(readFileSync(join(root, file), 'utf8'));
-    if (found.name !== version || found.code !== code) {
-      errors.push(`${file} has ${found.name} (${found.code}), package.json says ${version} (${code})`);
+    const want = expected ?? { name: version, code };
+    if (!('code' in found)) {
+      if (found.name !== version) errors.push(`${file} has ${found.name}, package.json says ${version}`);
+    } else if (found.name !== want.name || found.code !== want.code) {
+      errors.push(
+        expected
+          ? `${file} has ${found.name} (${found.code}), must be ${want.name} (${want.code})`
+          : `${file} has ${found.name} (${found.code}), package.json says ${version} (${code})`,
+      );
     }
   }
   for (const file of changelogs) {

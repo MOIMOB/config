@@ -35,6 +35,34 @@ fails(cap, 'check', '--tag', '2.6.8');
 writeFileSync(join(cap, 'fastlane/metadata/android/en-US/changelogs/206007.txt'), 'x'.repeat(501));
 fails(cap, 'check');
 
+// Capacitor iOS: the project gets the version, Info.plist must reference it
+const plist = (name, code) =>
+  `<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>${name}</string>\n\t<key>CFBundleVersion</key>\n\t<string>${code}</string>\n</dict>\n`;
+const ios = app({
+  'package.json': '{ "version": "2.7.1" }',
+  'ios/App/App.xcodeproj/project.pbxproj':
+    'CURRENT_PROJECT_VERSION = 206007;\nMARKETING_VERSION = 2.6.7;\nCURRENT_PROJECT_VERSION = 206007;\nMARKETING_VERSION = 2.6.7;\n',
+  'ios/App/App/Info.plist': plist('2.6.5', '$(CURRENT_PROJECT_VERSION)'),
+});
+fails(ios, 'check');
+run(ios, 'sync');
+const pbxproj = readFileSync(join(ios, 'ios/App/App.xcodeproj/project.pbxproj'), 'utf8');
+assert.equal(pbxproj.match(/MARKETING_VERSION = 2\.7\.1;/g)?.length, 2);
+assert.equal(pbxproj.match(/CURRENT_PROJECT_VERSION = 206007;/g)?.length, 2); // fastlane's, left alone
+assert.equal(
+  readFileSync(join(ios, 'ios/App/App/Info.plist'), 'utf8'),
+  plist('$(MARKETING_VERSION)', '$(CURRENT_PROJECT_VERSION)'),
+);
+run(ios, 'check');
+writeFileSync(join(ios, 'ios/App/App/Info.plist'), plist('2.7.1', '$(CURRENT_PROJECT_VERSION)'));
+fails(ios, 'check'); // a literal, even the right one, goes stale on the next bump
+run(ios, 'sync');
+writeFileSync(
+  join(ios, 'ios/App/App.xcodeproj/project.pbxproj'),
+  pbxproj.replace('MARKETING_VERSION = 2.7.1;', 'MARKETING_VERSION = 2.7.0;'),
+);
+fails(ios, 'check'); // one build configuration behind
+
 // Cordova
 const cordova = app({
   'package.json': '{ "version": "3.70.0" }',

@@ -1,7 +1,7 @@
 {
   "name": "@moimob/app-version",
-  "version": "1.0.1",
-  "description": "Keeps a MOIMOB app's Android versionName/versionCode and Play changelogs in sync with package.json",
+  "version": "1.1.0",
+  "description": "Keeps a MOIMOB app's Android versionName/versionCode, iOS MARKETING_VERSION and Play changelogs in sync with package.json",
   "license": "MIT",
   "author": "Anton Gustafsson",
   "repository": {
@@ -12,6 +12,7 @@
   "keywords": [
     "version",
     "android",
+    "ios",
     "versionCode",
     "fastlane",
     "MOIMOB"
